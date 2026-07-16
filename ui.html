@@ -1,0 +1,1419 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Slides Sync</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #1e1e1e;
+    --surface: #2a2a2a;
+    --surface2: #333;
+    --border: #404040;
+    --text: #e0e0e0;
+    --text-muted: #888;
+    --accent: #7c6af7;
+    --accent-hover: #6b5ce7;
+    --success: #4caf7d;
+    --error: #e05252;
+    --warn: #e0a852;
+    --radius: 8px;
+  }
+
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    font-size: 13px;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* ── Header ── */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .logo { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+  .logo svg { opacity: .85; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .badge {
+    padding: 2px 8px; border-radius: 12px; font-size: 11px; font-weight: 500;
+    background: var(--surface2); color: var(--text-muted);
+  }
+  .badge.connected { background: rgba(76,175,125,.15); color: var(--success); }
+
+  /* ── Screens ── */
+  .screen { flex: 1; overflow: hidden; display: none; flex-direction: column; }
+  .screen.active { display: flex; }
+
+  /* ── Setup screen ── */
+  .setup-wrap {
+    flex: 1; display: flex; align-items: flex-start; justify-content: center;
+    padding: 24px; overflow-y: auto;
+  }
+  .setup-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 12px; padding: 32px; max-width: 380px; width: 100%;
+  }
+  .setup-card h2 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+  .setup-card p { color: var(--text-muted); line-height: 1.6; margin-bottom: 24px; font-size: 12px; }
+  .field { margin-bottom: 16px; }
+  .field label { display: block; font-size: 11px; font-weight: 500; color: var(--text-muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .5px; }
+  .field input {
+    width: 100%; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 9px 12px; border-radius: var(--radius); font-size: 13px;
+    outline: none; transition: border-color .15s;
+  }
+  .field input:focus { border-color: var(--accent); }
+  .field .hint { font-size: 11px; color: var(--text-muted); margin-top: 5px; }
+  .field .hint a { color: var(--accent); text-decoration: none; }
+
+  /* ── Buttons ── */
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 9px 16px; border-radius: var(--radius); font-size: 13px; font-weight: 500;
+    cursor: pointer; border: none; transition: all .15s; white-space: nowrap;
+  }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+  .btn-secondary { background: var(--surface2); color: var(--text); border: 1px solid var(--border); }
+  .btn-secondary:hover:not(:disabled) { background: var(--border); }
+  .btn-ghost { background: transparent; color: var(--text-muted); }
+  .btn-ghost:hover { color: var(--text); background: var(--surface2); }
+  .btn-danger { background: rgba(224,82,82,.15); color: var(--error); border: 1px solid rgba(224,82,82,.3); }
+  .btn-danger:hover:not(:disabled) { background: rgba(224,82,82,.25); }
+  .btn-full { width: 100%; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn-icon { padding: 6px; border-radius: 6px; }
+
+  /* ── Recent decks picker ── */
+  .deck-picker {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    background: var(--surface); flex-shrink: 0;
+  }
+  .deck-picker-header {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;
+  }
+  .deck-picker-header span { font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: .5px; }
+  .deck-list {
+    display: flex; gap: 8px; overflow-x: auto; padding-bottom: 4px;
+  }
+  .deck-chip {
+    flex-shrink: 0; display: flex; flex-direction: column;
+    background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+    cursor: pointer; transition: all .15s; width: 150px; overflow: hidden;
+  }
+  .deck-chip:hover { border-color: var(--accent); background: rgba(124,106,247,.08); }
+  .deck-chip.active { border-color: var(--accent); background: rgba(124,106,247,.12); }
+  .deck-chip-thumb {
+    width: 100%; height: 84px; background: #0a0a0a; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .deck-chip-thumb img { width: 100%; height: 100%; object-fit: cover; }
+  .deck-chip-thumb .thumb-placeholder {
+    color: var(--text-muted); font-size: 10px;
+  }
+  .deck-chip-info { padding: 6px 8px; }
+  .deck-chip-name { font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .deck-chip-date { font-size: 9px; color: var(--text-muted); white-space: nowrap; }
+  .deck-list::-webkit-scrollbar { height: 3px; }
+
+  /* ── Main screen layout ── */
+  .toolbar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 16px;
+    border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+  }
+  .toolbar input {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 7px 10px; border-radius: var(--radius); font-size: 12px;
+    outline: none;
+  }
+  .toolbar input:focus { border-color: var(--accent); }
+
+  .main-body {
+    display: flex; flex: 1; overflow: hidden;
+  }
+
+  /* ── Left panel: frames ── */
+  .panel-frames {
+    width: 200px; flex-shrink: 0; border-right: 1px solid var(--border);
+    display: flex; flex-direction: column; background: var(--surface);
+  }
+  .panel-title {
+    padding: 10px 12px 8px; font-size: 11px; font-weight: 600; color: var(--text-muted);
+    text-transform: uppercase; letter-spacing: .5px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .frames-list { flex: 1; overflow-y: auto; padding: 8px; }
+  .frame-item {
+    display: flex; align-items: center; gap: 8px; padding: 7px 8px;
+    border-radius: 6px; cursor: pointer; transition: background .1s;
+    border: 1px solid transparent; margin-bottom: 2px;
+  }
+  .frame-item:hover { background: var(--surface2); }
+  .frame-item.selected { background: rgba(124,106,247,.12); border-color: rgba(124,106,247,.3); }
+  .frame-item.mapped { }
+  .frame-dot {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--border); flex-shrink: 0;
+  }
+  .frame-item.mapped .frame-dot { background: var(--success); }
+  .frame-item.active-link .frame-dot { background: var(--accent); box-shadow: 0 0 0 2px rgba(124,106,247,.3); }
+  .frame-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  .frame-count { font-size: 10px; color: var(--text-muted); background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+
+  .empty-state {
+    flex: 1; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 8px; padding: 24px; text-align: center;
+    color: var(--text-muted);
+  }
+  .empty-state svg { opacity: .4; }
+  .empty-state p { font-size: 12px; line-height: 1.5; }
+
+  /* ── Right panel: slides ── */
+  .panel-slides {
+    flex: 1; display: flex; flex-direction: column; overflow: hidden;
+  }
+  .slides-grid {
+    flex: 1; overflow-y: auto; padding: 16px;
+    display: flex; flex-wrap: wrap; gap: 16px; align-content: flex-start;
+  }
+
+  .slide-card {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; overflow: hidden; cursor: default;
+    width: calc(50% - 8px); min-width: 260px; flex: 0 0 auto;
+  }
+  @media (max-width: 640px) {
+    .slide-card { width: 100%; }
+  }
+  .slide-card-header {
+    padding: 8px 12px; font-size: 12px; color: var(--text-muted);
+    border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; background: var(--surface2);
+  }
+  .slide-card-header strong { color: var(--text); font-weight: 600; }
+  .slide-thumb-wrap {
+    position: relative; width: 100%; height: 180px;
+    background: #0a0a0a; overflow: hidden;
+    display: block;
+  }
+  .slide-thumb-wrap > img.thumb-img {
+    position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain;
+  }
+  .slide-thumb-wrap .thumb-loading {
+    position: absolute; inset: 0; display: flex; align-items: center;
+    justify-content: center; color: var(--text-muted); font-size: 11px;
+  }
+
+  /* Clickable overlay on top of slide image */
+  .img-overlay {
+    position: absolute; box-sizing: border-box; cursor: pointer;
+    border: 2px dashed rgba(124,106,247,.5); background: rgba(124,106,247,.06);
+    transition: all .15s; display: flex; align-items: center; justify-content: center;
+    color: rgba(255,255,255,.9); font-size: 11px; font-weight: 500;
+    text-shadow: 0 1px 2px rgba(0,0,0,.7);
+  }
+  .img-overlay:hover {
+    border-color: var(--accent); background: rgba(124,106,247,.25);
+    box-shadow: 0 0 0 2px rgba(124,106,247,.4);
+  }
+  .img-overlay.linked {
+    border: 2px solid var(--success); background: rgba(76,175,125,.15);
+  }
+  .img-overlay.linked:hover { background: rgba(76,175,125,.3); }
+  .img-overlay.linking {
+    border-color: var(--accent); background: rgba(124,106,247,.2);
+    animation: pulse 1.5s infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(124,106,247,.5); }
+    50% { box-shadow: 0 0 0 4px rgba(124,106,247,.1); }
+  }
+  .img-overlay .overlay-label {
+    background: rgba(0,0,0,.75); padding: 3px 8px; border-radius: 4px;
+    white-space: nowrap; max-width: 90%; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .img-overlay.linked .overlay-label { background: rgba(76,175,125,.9); color: #fff; }
+  .img-overlay .unlink-x {
+    background: rgba(0,0,0,.6); border-radius: 50%; width: 18px; height: 18px;
+    display: flex; align-items: center; justify-content: center;
+    position: absolute; top: 4px; right: 4px; opacity: 0; transition: opacity .15s;
+  }
+  .img-overlay:hover .unlink-x { opacity: 1; }
+  .img-overlay .unlink-x:hover { background: var(--error); }
+
+  .no-images-badge {
+    position: absolute; top: 8px; left: 8px; padding: 3px 8px;
+    background: rgba(0,0,0,.6); color: var(--text-muted); border-radius: 4px;
+    font-size: 10px;
+  }
+
+  /* ── Bottom bar ── */
+  .bottom-bar {
+    display: flex; align-items: center; gap: 10px; padding: 10px 16px;
+    border-top: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+  }
+  .mapping-summary { flex: 1; font-size: 12px; color: var(--text-muted); }
+  .mapping-summary strong { color: var(--text); }
+
+  /* ── Progress overlay ── */
+  .progress-overlay {
+    position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none;
+    align-items: center; justify-content: center; z-index: 100; flex-direction: column; gap: 16px;
+  }
+  .progress-overlay.active { display: flex; }
+  .progress-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 28px 32px; min-width: 280px; text-align: center;
+  }
+  .progress-card h3 { font-size: 15px; margin-bottom: 6px; }
+  .progress-card p { font-size: 12px; color: var(--text-muted); margin-bottom: 16px; }
+  .progress-bar-wrap { background: var(--surface2); border-radius: 4px; height: 6px; overflow: hidden; }
+  .progress-bar { height: 100%; background: var(--accent); border-radius: 4px; transition: width .3s; width: 0%; }
+  .progress-step { font-size: 11px; color: var(--text-muted); margin-top: 10px; }
+
+  /* ── Toast ── */
+  .toast {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%) translateY(20px);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 16px; font-size: 12px; opacity: 0; transition: all .2s;
+    z-index: 200; white-space: nowrap; display: flex; align-items: center; gap: 8px;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .toast.success { border-color: var(--success); color: var(--success); }
+  .toast.error { border-color: var(--error); color: var(--error); }
+
+  /* ── Resize handle ── */
+  #resize-handle {
+    position: fixed; bottom: 0; right: 0; width: 16px; height: 16px;
+    cursor: nwse-resize; z-index: 300; display: flex;
+    align-items: flex-end; justify-content: flex-end;
+    padding: 2px;
+  }
+  #resize-handle:hover svg path { stroke: var(--accent); }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 4px; }
+
+  /* ── Misc ── */
+  .divider { width: 1px; height: 20px; background: var(--border); flex-shrink: 0; }
+  .spin { animation: spin .7s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .link-mode-hint {
+    padding: 8px 12px; background: rgba(124,106,247,.1); border-bottom: 1px solid rgba(124,106,247,.2);
+    font-size: 11px; color: var(--accent); text-align: center; flex-shrink: 0;
+    display: none;
+  }
+  .link-mode-hint.active { display: block; }
+
+  /* ── Slide navigator ── */
+  .slide-nav {
+    display: flex; align-items: center; gap: 8px; padding: 7px 12px;
+    border-bottom: 1px solid var(--border); background: var(--surface); flex-shrink: 0;
+  }
+  .slide-nav-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+  .slide-nav-input {
+    width: 52px; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 12px;
+    outline: none; text-align: center;
+  }
+  .slide-nav-input:focus { border-color: var(--accent); }
+  .slide-nav-input::-webkit-inner-spin-button,
+  .slide-nav-input::-webkit-outer-spin-button { opacity: 0.4; }
+  .slide-nav-select {
+    flex: 1; background: var(--surface2); border: 1px solid var(--border);
+    color: var(--text); padding: 5px 8px; border-radius: var(--radius); font-size: 12px;
+    outline: none; cursor: pointer; min-width: 0;
+  }
+  .slide-nav-select:focus { border-color: var(--accent); }
+
+  /* ── Toggle switch ── */
+  .toggle { position: relative; display: inline-block; width: 36px; height: 20px; cursor: pointer; }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute; inset: 0; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 20px; transition: all .2s;
+  }
+  .toggle-slider::before {
+    content: ''; position: absolute; width: 14px; height: 14px; left: 2px; bottom: 2px;
+    background: var(--text-muted); border-radius: 50%; transition: all .2s;
+  }
+  .toggle input:checked + .toggle-slider { background: rgba(76,175,125,.2); border-color: var(--success); }
+  .toggle input:checked + .toggle-slider::before { transform: translateX(16px); background: var(--success); }
+</style>
+</head>
+<body>
+
+<!-- ══ HEADER ══ -->
+<div class="header">
+  <div class="logo">
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+      <rect x="1" y="1" width="7" height="5" rx="1.5" fill="#7c6af7"/>
+      <rect x="10" y="1" width="7" height="5" rx="1.5" fill="#7c6af7" opacity=".5"/>
+      <rect x="1" y="8" width="7" height="5" rx="1.5" fill="#7c6af7" opacity=".5"/>
+      <rect x="10" y="8" width="7" height="5" rx="1.5" fill="#7c6af7"/>
+      <path d="M9 3.5V14.5M3.5 9H14.5" stroke="#7c6af7" stroke-width="1" opacity=".3"/>
+      <circle cx="9" cy="9" r="1.5" fill="#7c6af7" opacity=".6"/>
+    </svg>
+    Slides Sync <span style="font-size:9px; color:#666; font-weight:400; margin-left:6px;">v3</span>
+  </div>
+  <div class="header-actions">
+    <span style="font-size:11px;color:var(--text-muted);margin-right:4px;" id="auth-label">Disconnected</span>
+    <label class="toggle" id="auth-toggle" title="Toggle Google connection">
+      <input type="checkbox" id="auth-checkbox" onchange="toggleAuth(this.checked)" />
+      <span class="toggle-slider"></span>
+    </label>
+  </div>
+</div>
+
+<!-- ══ SETUP SCREEN ══ -->
+<div class="screen active" id="screen-setup">
+  <div class="setup-wrap">
+    <div class="setup-card">
+      <h2>Connect to Google</h2>
+      <p>Slides Sync needs access to your Google Slides to update images. Click below to sign in with your Google account.</p>
+
+      <!-- Hidden inputs to keep IDs in the DOM (populated by hardcoded defaults) -->
+      <input type="hidden" id="client-id-input" />
+      <input type="hidden" id="redirect-uri-input" />
+      <input type="hidden" id="worker-url-input" />
+      <input type="hidden" id="worker-secret-input" />
+
+      <button class="btn btn-primary btn-full" id="connect-btn" onclick="startOAuth()">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.6C4.47 1.6 1.6 4.47 1.6 8s2.87 6.4 6.4 6.4 6.4-2.87 6.4-6.4S11.53 1.6 8 1.6zm2.93 4.47H9.47V4.8L7.07 7.2l2.4 2.4V8.27h1.46C10.7 9.6 9.47 10.4 8 10.4c-1.98 0-3.6-1.62-3.6-3.6S6.02 3.2 8 3.2c.8 0 1.56.27 2.13.73l1.07-1.07C10.27 2.13 9.2 1.6 8 1.6z" fill="white" opacity=".9"/></svg>
+        Open Google Sign-in
+      </button>
+
+      <!-- Step 2: paste token after browser redirect -->
+      <div id="paste-step" style="display:none; margin-top:16px;">
+        <div style="background:rgba(124,106,247,.08); border:1px solid rgba(124,106,247,.25); border-radius:8px; padding:12px; margin-bottom:12px; font-size:12px; color:var(--text-muted); line-height:1.6;">
+          <strong style="color:var(--text)">1.</strong> If a browser tab didn't open automatically, <a href="#" id="manual-auth-link" style="color:var(--accent)">click here</a> to copy the sign-in URL and open it manually.<br><br>
+          <strong style="color:var(--text)">2.</strong> After approving access, copy the token from the browser page and paste it below.
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <label>Paste token here</label>
+          <input type="text" id="token-input" placeholder="ya29.a0…" onkeydown="if(event.key==='Enter') submitToken();" />
+        </div>
+        <button class="btn btn-primary btn-full" onclick="submitToken()">Connect</button>
+      </div>
+
+      <div id="setup-error" style="margin-top:12px;color:var(--error);font-size:12px;display:none;"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ══ MAIN SCREEN ══ -->
+<div class="screen" id="screen-main">
+
+  <!-- Recent decks -->
+  <div class="deck-picker" id="deck-picker">
+    <div class="deck-picker-header">
+      <span>Recent Presentations</span>
+      <button class="btn btn-ghost" onclick="fetchRecentDecks()" id="refresh-decks-btn" title="Refresh" style="width:36px;height:36px;font-size:16px;padding:0;">↻</button>
+    </div>
+    <div class="deck-list" id="deck-list">
+      <span style="font-size:11px;color:var(--text-muted);">Loading…</span>
+    </div>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="toolbar">
+    <input type="text" id="slides-url-input" placeholder="Or paste a Google Slides URL…" />
+    <button class="btn btn-secondary btn-sm" id="load-slides-btn" onclick="loadPresentation()">Load</button>
+    <div class="divider"></div>
+  </div>
+
+  <!-- Link mode hint -->
+  <div class="link-mode-hint" id="link-hint">
+    Click a slide image below to link it with "<span id="link-hint-frame"></span>"
+    <button class="btn btn-ghost btn-sm" style="margin-left:8px;padding:2px 8px" onclick="cancelLinking()">Cancel</button>
+  </div>
+
+  <div class="main-body">
+
+    <!-- Frames panel -->
+    <div class="panel-frames">
+      <div class="panel-title">
+        Frames
+        <span style="display:flex;align-items:center;gap:6px;">
+          <button class="btn btn-danger btn-sm" id="clear-mappings-btn" onclick="clearMappings()" style="display:none;padding:2px 6px;font-size:10px;">Clear all</button>
+          <span class="frame-count" id="frame-count-badge">0</span>
+        </span>
+      </div>
+      <div class="frames-list" id="frames-list">
+        <div class="empty-state">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="4" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="16" y="4" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="4" y="16" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="16" y="16" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/></svg>
+          <p>Select frames in Figma to see them here</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Slides panel -->
+    <div class="panel-slides">
+
+      <!-- Slide navigator -->
+      <div class="slide-nav" id="slide-nav" style="display:none;">
+        <span class="slide-nav-label">Go to slide</span>
+        <input type="number" id="slide-nav-input" class="slide-nav-input" min="1" placeholder="1"
+          oninput="navigateToSlide(parseInt(this.value))"
+          onkeydown="if(event.key==='Enter') navigateToSlide(parseInt(this.value))" />
+        <select id="slide-nav-select" class="slide-nav-select" onchange="navigateToSlide(parseInt(this.value))">
+        </select>
+      </div>
+
+      <div class="slides-grid" id="slides-grid">
+        <div class="empty-state" style="grid-column:1/-1">
+          <svg width="32" height="32" viewBox="0 0 32 32" fill="none"><rect x="3" y="5" width="26" height="18" rx="2" stroke="#555" stroke-width="1.5"/><path d="M12 23v4M20 23v4M9 27h14" stroke="#555" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <p>Paste a Google Slides URL above and click Load</p>
+        </div>
+      </div>
+
+      <!-- Bottom bar -->
+      <div class="bottom-bar">
+        <div class="mapping-summary" id="mapping-summary">No mappings yet · Click a frame then a slide image to link them</div>
+        <button class="btn btn-primary btn-sm" id="sync-btn" onclick="syncNow()" disabled>
+          <svg width="13" height="13" viewBox="0 0 13 13" fill="none"><path d="M2 6.5C2 4.01 4.01 2 6.5 2c1.38 0 2.6.6 3.46 1.54M11 6.5C11 8.99 8.99 11 6.5 11c-1.38 0-2.6-.6-3.46-1.54" stroke="white" stroke-width="1.4" stroke-linecap="round"/><path d="M9.5 1.5v2.5H12M1 9l2.04.5V7" stroke="white" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Sync Now
+        </button>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ══ PROGRESS OVERLAY ══ -->
+<div class="progress-overlay" id="progress-overlay">
+  <div class="progress-card">
+    <h3 id="progress-title">Syncing…</h3>
+    <p id="progress-desc">Preparing your frames</p>
+    <div class="progress-bar-wrap">
+      <div class="progress-bar" id="progress-bar"></div>
+    </div>
+    <div class="progress-step" id="progress-step"></div>
+  </div>
+</div>
+
+<!-- ══ ERROR MODAL ══ -->
+<div id="error-modal" style="position:fixed; inset:0; background:rgba(0,0,0,.85); display:none; align-items:center; justify-content:center; z-index:500; padding:24px;">
+  <div style="background:var(--surface); border:1px solid var(--error); border-radius:12px; padding:24px; max-width:500px; width:100%; max-height:80vh; overflow-y:auto;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <span style="font-size:20px;">⚠️</span>
+      <h3 style="font-size:15px; margin:0; flex:1;">Sync Error</h3>
+      <button class="btn btn-ghost btn-sm" onclick="document.getElementById('error-modal').style.display='none'">Close</button>
+    </div>
+    <p style="font-size:12px; color:var(--text-muted); margin-bottom:10px;" id="error-modal-name"></p>
+    <pre id="error-modal-body" style="background:#111; border:1px solid var(--border); border-radius:6px; padding:12px; font-size:11px; color:#e05252; white-space:pre-wrap; word-break:break-word; margin:0; font-family:'SF Mono', Menlo, monospace;"></pre>
+    <button class="btn btn-secondary btn-sm" style="margin-top:12px;" onclick="copyErrorToClipboard()">Copy error</button>
+  </div>
+</div>
+
+<!-- ══ RESIZE HANDLE ══ -->
+<div id="resize-handle" title="Drag to resize">
+  <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+    <path d="M11 4 L4 11 M11 8 L8 11" stroke="#666" stroke-width="1.5" stroke-linecap="round"/>
+  </svg>
+</div>
+
+<!-- ══ TOAST ══ -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ── Safe storage (Figma UI blocks localStorage in data: URLs) ──
+const _memStore = {};
+function safeStorageGet(key) {
+  try { return localStorage.getItem(key); } catch(e){}
+  return _memStore[key] || null;
+}
+function safeStorageSet(key, value) {
+  try { localStorage.setItem(key, value); return; } catch(e){}
+  _memStore[key] = value;
+  // Also persist to plugin clientStorage for cross-session
+  parent.postMessage({ pluginMessage: { type: 'storage-set', key, value } }, '*');
+}
+function safeStorageRemove(key) {
+  try { localStorage.removeItem(key); } catch(e){}
+  delete _memStore[key];
+  parent.postMessage({ pluginMessage: { type: 'storage-set', key, value: null } }, '*');
+}
+
+// ── State ──────────────────────────────────────────────────────
+const state = {
+  token: null,
+  clientId: '',
+  redirectUri: '',
+  presentation: null,
+  frames: [],           // [{id, name, width, height}]
+  mappings: {},         // frameId → {slideIndex, imageObjectId, imageName}
+  linkingFrameId: null, // frame being linked
+};
+
+// ── Init ───────────────────────────────────────────────────────
+// ── Hardcoded config (teammates just install & sign in) ──
+const CONFIG = {
+  clientId: '879854468775-atujk6okgk84kgasqnusjjtt02702sla.apps.googleusercontent.com',
+  redirectUri: 'https://niceuysal-tech.github.io/figma-slides-sync/redirect.html',
+  workerUrl: 'https://slides-sync.niceuysal.workers.dev',
+  workerSecret: 'my-secret-key-elma5334',
+};
+
+window.onload = () => {
+  document.getElementById('client-id-input').value = CONFIG.clientId;
+  document.getElementById('redirect-uri-input').value = CONFIG.redirectUri;
+  document.getElementById('worker-url-input').value = CONFIG.workerUrl;
+  document.getElementById('worker-secret-input').value = CONFIG.workerSecret;
+
+  parent.postMessage({ pluginMessage: { type: 'storage-get-all' } }, '*');
+  parent.postMessage({ pluginMessage: { type: 'load-mappings' } }, '*');
+  parent.postMessage({ pluginMessage: { type: 'get-selection' } }, '*');
+};
+
+// ── Messages from plugin ───────────────────────────────────────
+window.onmessage = (event) => {
+  const msg = event.data.pluginMessage;
+  if (!msg) return;
+
+  switch (msg.type) {
+    case 'storage-hydrate':
+      _memStore.ss_client_id = msg.clientId || '';
+      _memStore.ss_redirect_uri = msg.redirectUri || '';
+      _memStore.ss_token = msg.token || '';
+      _memStore.ss_worker_url = msg.workerUrl || '';
+      _memStore.ss_worker_secret = msg.workerSecret || '';
+      state.clientId = msg.clientId || CONFIG.clientId;
+      state.redirectUri = msg.redirectUri || CONFIG.redirectUri;
+      state.token = msg.token || null;
+      state.workerUrl = msg.workerUrl || CONFIG.workerUrl;
+      state.workerSecret = msg.workerSecret || CONFIG.workerSecret;
+      if (state.clientId) document.getElementById('client-id-input').value = state.clientId;
+      if (state.redirectUri) document.getElementById('redirect-uri-input').value = state.redirectUri;
+      if (state.workerUrl) document.getElementById('worker-url-input').value = state.workerUrl;
+      if (state.workerSecret) document.getElementById('worker-secret-input').value = state.workerSecret;
+      if (state.token) showMainScreen();
+      break;
+
+    case 'selection':
+      state.frames = msg.frames;
+      renderFrames();
+      break;
+    case 'mappings':
+      state.mappings = msg.mappings || {};
+      renderMappingSummary();
+      updateSyncButton();
+      break;
+    case 'mappings-saved':
+      break;
+    case 'frames-exported':
+      handleExportedFrames(msg.results);
+      break;
+    case 'export-progress':
+      setProgress(null, `Exporting "${msg.name}"…`);
+      break;
+  }
+};
+
+// ── Auth ───────────────────────────────────────────────────────
+function buildAuthUrl({ silent = false } = {}) {
+  const scope = [
+    'https://www.googleapis.com/auth/presentations',
+    'https://www.googleapis.com/auth/drive.readonly'
+  ].join(' ');
+  const params = new URLSearchParams({
+    client_id: state.clientId,
+    redirect_uri: state.redirectUri,
+    response_type: 'token',
+    scope,
+    prompt: silent ? 'none' : 'consent',
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
+}
+
+function startOAuth() {
+  const clientId = document.getElementById('client-id-input').value.trim();
+  const redirectUri = document.getElementById('redirect-uri-input').value.trim();
+
+  if (!clientId) {
+    showSetupError('Please enter your Google OAuth Client ID.');
+    return;
+  }
+  if (!redirectUri) {
+    showSetupError('Please enter the redirect URI.');
+    return;
+  }
+
+  const workerUrl = document.getElementById('worker-url-input').value.trim();
+  const workerSecret = document.getElementById('worker-secret-input').value.trim();
+
+  state.clientId = clientId;
+  state.redirectUri = redirectUri;
+  state.workerUrl = workerUrl;
+  state.workerSecret = workerSecret;
+
+  safeStorageSet('ss_client_id', clientId);
+  safeStorageSet('ss_redirect_uri', redirectUri);
+  safeStorageSet('ss_worker_url', workerUrl);
+  safeStorageSet('ss_worker_secret', workerSecret);
+
+  const authUrl = buildAuthUrl({ silent: false });
+  state.authUrl = authUrl;
+
+  // Try to open in real browser via Figma
+  parent.postMessage({ pluginMessage: { type: 'open-url', url: authUrl } }, '*');
+
+  // Show paste-token step (with manual fallback link)
+  document.getElementById('connect-btn').style.display = 'none';
+  document.getElementById('paste-step').style.display = 'block';
+
+  document.getElementById('manual-auth-link').onclick = (e) => {
+    e.preventDefault();
+    navigator.clipboard.writeText(authUrl).then(() => {
+      const link = document.getElementById('manual-auth-link');
+      link.textContent = 'copied! paste into your browser';
+      setTimeout(() => { link.textContent = 'click here'; }, 2500);
+    });
+    parent.postMessage({ pluginMessage: { type: 'open-url', url: authUrl } }, '*');
+  };
+}
+
+function submitToken() {
+  const token = document.getElementById('token-input').value.trim();
+  if (!token) { showSetupError('Please paste the token from the browser.'); return; }
+  state.token = token;
+  safeStorageSet('ss_token', token);
+  showMainScreen();
+}
+
+function showMainScreen() {
+  document.getElementById('screen-setup').classList.remove('active');
+  document.getElementById('screen-main').classList.add('active');
+  document.getElementById('auth-label').textContent = 'Connected';
+  document.getElementById('auth-label').style.color = 'var(--success)';
+  document.getElementById('auth-checkbox').checked = true;
+  fetchRecentDecks();
+}
+
+// ── Recent decks ──────────────────────────────────────────────
+async function fetchRecentDecks() {
+  const list = document.getElementById('deck-list');
+  const btn = document.getElementById('refresh-decks-btn');
+  btn.innerHTML = '<span class="spin">↻</span>';
+
+  try {
+    const resp = await gapi(
+      "https://www.googleapis.com/drive/v3/files?" + new URLSearchParams({
+        q: "mimeType='application/vnd.google-apps.presentation' and trashed=false",
+        orderBy: 'modifiedByMeTime desc,viewedByMeTime desc',
+        pageSize: '5',
+        fields: 'files(id,name,modifiedTime)',
+      })
+    );
+
+    if (!resp.ok) {
+      if (isAuthError(String(resp.status))) { handleAuthExpired(); return; }
+      throw new Error(`HTTP ${resp.status}`);
+    }
+
+    const data = await resp.json();
+    const files = data.files || [];
+
+    if (files.length === 0) {
+      list.innerHTML = '<span style="font-size:11px;color:var(--text-muted);">No presentations found</span>';
+      return;
+    }
+
+    list.innerHTML = files.map(f => {
+      const date = new Date(f.modifiedTime);
+      const ago = timeAgo(date);
+      const isActive = state.presentation && state.presentation.presentationId === f.id;
+      return `<div class="deck-chip ${isActive ? 'active' : ''}" onclick="selectDeck('${f.id}')" title="${f.name}\nModified ${ago}">
+        <div class="deck-chip-thumb" id="deck-thumb-${f.id}">
+          <span class="thumb-placeholder">Loading…</span>
+        </div>
+        <div class="deck-chip-info">
+          <div class="deck-chip-name">${f.name}</div>
+          <div class="deck-chip-date">${ago}</div>
+        </div>
+      </div>`;
+    }).join('');
+
+    // Fetch cover slide thumbnails
+    for (const f of files) {
+      fetchDeckCover(f.id);
+    }
+  } catch (e) {
+    list.innerHTML = `<span style="font-size:11px;color:var(--error);">Could not load decks</span>`;
+  } finally {
+    btn.textContent = '↻';
+  }
+}
+
+function selectDeck(presentationId) {
+  document.getElementById('slides-url-input').value = `https://docs.google.com/presentation/d/${presentationId}/edit`;
+  loadPresentation();
+}
+
+function timeAgo(date) {
+  const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
+  if (seconds < 60) return 'just now';
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return date.toLocaleDateString();
+}
+
+async function fetchDeckCover(presentationId) {
+  try {
+    const resp = await gapi(`https://slides.googleapis.com/v1/presentations/${presentationId}?fields=slides(objectId)`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const firstSlideId = data.slides && data.slides[0] && data.slides[0].objectId;
+    if (!firstSlideId) return;
+
+    const thumbResp = await gapi(`https://slides.googleapis.com/v1/presentations/${presentationId}/pages/${firstSlideId}/thumbnail?thumbnailProperties.mimeType=PNG&thumbnailProperties.thumbnailSize=MEDIUM`);
+    if (!thumbResp.ok) return;
+    const thumbData = await thumbResp.json();
+
+    const wrap = document.getElementById(`deck-thumb-${presentationId}`);
+    if (wrap && thumbData.contentUrl) {
+      wrap.innerHTML = `<img src="${thumbData.contentUrl}" alt="Cover slide" />`;
+    }
+  } catch (e) { /* silent */ }
+}
+
+function logout() {
+  state.token = null;
+  safeStorageRemove('ss_token');
+  document.getElementById('screen-main').classList.remove('active');
+  document.getElementById('screen-setup').classList.add('active');
+  document.getElementById('auth-label').textContent = 'Disconnected';
+  document.getElementById('auth-label').style.color = 'var(--text-muted)';
+  document.getElementById('auth-checkbox').checked = false;
+}
+
+function toggleAuth(checked) {
+  if (checked) {
+    startOAuth();
+  } else {
+    logout();
+  }
+}
+
+function showSetupError(msg) {
+  const el = document.getElementById('setup-error');
+  el.textContent = msg;
+  el.style.display = '';
+}
+
+// ── Frames ─────────────────────────────────────────────────────
+function renderFrames() {
+  const list = document.getElementById('frames-list');
+  const badge = document.getElementById('frame-count-badge');
+  badge.textContent = state.frames.length;
+
+  if (state.frames.length === 0) {
+    list.innerHTML = `<div class="empty-state">
+      <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><rect x="4" y="4" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="16" y="4" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="4" y="16" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/><rect x="16" y="16" width="8" height="8" rx="1.5" stroke="#555" stroke-width="1.5"/></svg>
+      <p>Select frames in Figma to see them here</p>
+    </div>`;
+    return;
+  }
+
+  list.innerHTML = state.frames.map(f => {
+    const isMapped = !!state.mappings[f.id];
+    const isLinking = state.linkingFrameId === f.id;
+    return `<div class="frame-item ${isMapped ? 'mapped' : ''} ${isLinking ? 'active-link' : ''}"
+                 onclick="selectFrame('${f.id}')" title="${f.name}">
+      <div class="frame-dot"></div>
+      <div class="frame-name">${f.name}</div>
+      ${isMapped ? `<svg width="12" height="12" viewBox="0 0 12 12" fill="none"><path d="M2 6l3 3 5-5" stroke="#4caf7d" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ''}
+    </div>`;
+  }).join('');
+}
+
+function selectFrame(frameId) {
+  if (state.linkingFrameId === frameId) {
+    cancelLinking();
+    return;
+  }
+  state.linkingFrameId = frameId;
+  const frame = state.frames.find(f => f.id === frameId);
+  document.getElementById('link-hint').classList.add('active');
+  document.getElementById('link-hint-frame').textContent = frame ? frame.name : '';
+  renderFrames();
+  renderSlideImages(); // refresh link state on images
+}
+
+function cancelLinking() {
+  state.linkingFrameId = null;
+  document.getElementById('link-hint').classList.remove('active');
+  renderFrames();
+  renderSlideImages();
+}
+
+// ── Presentation ───────────────────────────────────────────────
+async function loadPresentation() {
+  const input = document.getElementById('slides-url-input').value.trim();
+  const match = input.match(/\/d\/([a-zA-Z0-9-_]+)/);
+  if (!match) {
+    showToast('Could not parse presentation ID from URL', 'error');
+    return;
+  }
+  const presentationId = match[1];
+  const btn = document.getElementById('load-slides-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spin">↻</span>';
+
+  try {
+    const resp = await gapi(`https://slides.googleapis.com/v1/presentations/${presentationId}`);
+    if (!resp.ok) {
+      const err = await resp.json();
+      throw new Error(err.error?.message || `HTTP ${resp.status}`);
+    }
+    state.presentation = await resp.json();
+    await renderSlides();
+    updateSyncButton();
+  } catch (e) {
+    if (isAuthError(e.message)) {
+      handleAuthExpired();
+    } else {
+      showToast(`Failed to load: ${e.message}`, 'error');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Load';
+  }
+}
+
+async function renderSlides() {
+  const grid = document.getElementById('slides-grid');
+  if (!state.presentation) return;
+
+  grid.innerHTML = '';
+  const slides = state.presentation.slides || [];
+
+  for (let i = 0; i < slides.length; i++) {
+    const slide = slides[i];
+    const card = document.createElement('div');
+    card.className = 'slide-card';
+    card.dataset.slideIndex = i;
+
+    const images = (slide.pageElements || []).filter(el => el.image);
+
+    card.innerHTML = `
+      <div class="slide-card-header">
+        <strong>Slide ${i + 1}</strong>
+        <span>${images.length} image${images.length !== 1 ? 's' : ''}</span>
+      </div>
+      <div class="slide-thumb-wrap" id="thumb-${i}">
+        <div class="thumb-loading">loading…</div>
+        ${images.length === 0 ? '<div class="no-images-badge">No images on this slide</div>' : ''}
+      </div>`;
+
+    grid.appendChild(card);
+    loadThumbnail(slide.objectId, i);
+  }
+  renderOverlays();
+  populateSlideNav();
+}
+
+function renderOverlays() {
+  if (!state.presentation) return;
+  const pageSize = state.presentation.pageSize;
+  if (!pageSize) return;
+  const pageW = pageSize.width.magnitude;
+  const pageH = pageSize.height.magnitude;
+
+  const slides = state.presentation.slides || [];
+  slides.forEach((slide, i) => {
+    const wrap = document.getElementById(`thumb-${i}`);
+    if (!wrap) return;
+
+    // Remove old overlays
+    wrap.querySelectorAll('.img-overlay').forEach(el => el.remove());
+
+    const images = (slide.pageElements || []).filter(el => el.image);
+    images.forEach((img, idx) => {
+      const t = img.transform || {};
+      const scaleX = t.scaleX || 1;
+      const scaleY = t.scaleY || 1;
+      const tx = t.translateX || 0;
+      const ty = t.translateY || 0;
+      const w = (img.size?.width?.magnitude || 0) * scaleX;
+      const h = (img.size?.height?.magnitude || 0) * scaleY;
+
+      // Percentage relative to slide dimensions
+      const left = (tx / pageW) * 100;
+      const top = (ty / pageH) * 100;
+      const width = (w / pageW) * 100;
+      const height = (h / pageH) * 100;
+
+      const linkedFrameId = Object.keys(state.mappings).find(
+        fid => state.mappings[fid].imageObjectId === img.objectId
+      );
+      const linkedFrame = linkedFrameId ? state.frames.find(f => f.id === linkedFrameId) : null;
+      const isLinked = !!linkedFrame;
+      const isLinking = state.linkingFrameId !== null;
+
+      const overlay = document.createElement('div');
+      overlay.className = `img-overlay ${isLinked ? 'linked' : ''} ${isLinking ? 'linking' : ''}`;
+      overlay.style.left = `${left}%`;
+      overlay.style.top = `${top}%`;
+      overlay.style.width = `${width}%`;
+      overlay.style.height = `${height}%`;
+      overlay.dataset.imageId = img.objectId;
+      overlay.dataset.slideIndex = i;
+      overlay.title = isLinked
+        ? `Linked to: ${linkedFrame.name} — click to relink`
+        : isLinking
+          ? `Click to link to "${state.frames.find(f => f.id === state.linkingFrameId)?.name}"`
+          : 'Select a frame first, then click here';
+
+      const label = isLinked
+        ? `<svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M2 5l2 2 4-4" stroke="#fff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>${linkedFrame.name}`
+        : isLinking ? '+ Link here' : `Image ${idx + 1}`;
+
+      overlay.innerHTML = `<span class="overlay-label">${label}</span>
+        ${isLinked ? `<span class="unlink-x" title="Unlink"><svg width="9" height="9" viewBox="0 0 9 9"><path d="M2 2l5 5M7 2l-5 5" stroke="#fff" stroke-width="1.4" stroke-linecap="round"/></svg></span>` : ''}`;
+
+      overlay.onclick = (e) => {
+        if (e.target.closest('.unlink-x')) {
+          e.stopPropagation();
+          unlinkImage(e, img.objectId);
+        } else {
+          linkImage(img.objectId, i);
+        }
+      };
+
+      wrap.appendChild(overlay);
+    });
+  });
+}
+
+// Backwards-compatible alias used elsewhere in the code
+function renderSlideImages() { renderOverlays(); }
+
+// ── Slide navigator ───────────────────────────────────────────
+function populateSlideNav() {
+  const slides = state.presentation && state.presentation.slides || [];
+  const nav = document.getElementById('slide-nav');
+  const select = document.getElementById('slide-nav-select');
+  const input = document.getElementById('slide-nav-input');
+
+  if (slides.length === 0) { nav.style.display = 'none'; return; }
+
+  nav.style.display = 'flex';
+  input.max = slides.length;
+  input.placeholder = '1';
+
+  select.innerHTML = slides.map((_, i) =>
+    `<option value="${i + 1}">Slide ${i + 1}</option>`
+  ).join('');
+}
+
+function navigateToSlide(num) {
+  const slides = state.presentation && state.presentation.slides || [];
+  if (!num || num < 1 || num > slides.length) return;
+
+  const card = document.querySelector(`.slide-card[data-slide-index="${num - 1}"]`);
+  if (card) {
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    card.style.outline = '2px solid var(--accent)';
+    setTimeout(() => card.style.outline = '', 1200);
+  }
+
+  // Keep input and select in sync
+  const input = document.getElementById('slide-nav-input');
+  const select = document.getElementById('slide-nav-select');
+  if (document.activeElement !== input) input.value = num;
+  if (document.activeElement !== select) select.value = num;
+}
+
+async function loadThumbnail(slideObjectId, index) {
+  const pId = state.presentation.presentationId;
+  try {
+    const resp = await gapi(`https://slides.googleapis.com/v1/presentations/${pId}/pages/${slideObjectId}/thumbnail?thumbnailProperties.mimeType=PNG&thumbnailProperties.thumbnailSize=MEDIUM`);
+    if (!resp.ok) return;
+    const data = await resp.json();
+    const wrap = document.getElementById(`thumb-${index}`);
+    if (wrap && data.contentUrl) {
+      const loading = wrap.querySelector('.thumb-loading');
+      if (loading) loading.remove();
+      const img = document.createElement('img');
+      img.className = 'thumb-img';
+      img.src = data.contentUrl;
+      img.loading = 'lazy';
+      wrap.insertBefore(img, wrap.firstChild);
+    }
+  } catch (e) { /* silent */ }
+}
+
+// ── Link / Unlink ──────────────────────────────────────────────
+function linkImage(imageObjectId, slideIndex) {
+  if (!state.linkingFrameId) {
+    // Auto-arm if exactly one frame is available — most common case
+    if (state.frames.length === 1) {
+      state.linkingFrameId = state.frames[0].id;
+    } else if (state.frames.length === 0) {
+      showToast('Select a frame in Figma first', 'warn');
+      return;
+    } else {
+      showToast('Multiple frames selected — click one on the left to link', 'warn');
+      return;
+    }
+  }
+
+  const frameId = state.linkingFrameId;
+  const slide = state.presentation.slides[slideIndex];
+  const imgEl = (slide.pageElements || []).find(el => el.objectId === imageObjectId);
+  const imageName = imgEl ? (imgEl.title || `Image on slide ${slideIndex + 1}`) : '';
+
+  // Remove any existing mapping for this image
+  Object.keys(state.mappings).forEach(fid => {
+    if (state.mappings[fid].imageObjectId === imageObjectId) {
+      delete state.mappings[fid];
+    }
+  });
+
+  state.mappings[frameId] = { imageObjectId, slideIndex, imageName };
+  saveMappings();
+  cancelLinking();
+  renderMappingSummary();
+  updateSyncButton();
+  showToast(`Linked! Click Sync Now to update.`, 'success');
+}
+
+function unlinkImage(e, imageObjectId) {
+  e.stopPropagation();
+  const frameId = Object.keys(state.mappings).find(
+    fid => state.mappings[fid].imageObjectId === imageObjectId
+  );
+  if (frameId) {
+    delete state.mappings[frameId];
+    saveMappings();
+    renderFrames();
+    renderSlideImages();
+    renderMappingSummary();
+    updateSyncButton();
+  }
+}
+
+function clearMappings() {
+  if (!confirm('Clear all frame-to-image mappings?')) return;
+  state.mappings = {};
+  saveMappings();
+  renderFrames();
+  renderSlideImages();
+  renderMappingSummary();
+  updateSyncButton();
+}
+
+function saveMappings() {
+  parent.postMessage({ pluginMessage: { type: 'save-mappings', mappings: state.mappings } }, '*');
+}
+
+function renderMappingSummary() {
+  const count = Object.keys(state.mappings).length;
+  const el = document.getElementById('mapping-summary');
+  const clearBtn = document.getElementById('clear-mappings-btn');
+  if (count === 0) {
+    el.innerHTML = 'No mappings yet · Click a frame then a slide image to link them';
+    clearBtn.style.display = 'none';
+  } else {
+    el.innerHTML = `<strong>${count}</strong> mapping${count !== 1 ? 's' : ''} saved · Ready to sync`;
+    clearBtn.style.display = '';
+  }
+}
+
+function updateSyncButton() {
+  const btn = document.getElementById('sync-btn');
+  const hasFrames = state.frames.length > 0;
+  const hasMappings = Object.keys(state.mappings).length > 0;
+  const hasPresentation = !!state.presentation;
+  btn.disabled = !(hasFrames && hasMappings && hasPresentation);
+}
+
+// ── Sync ───────────────────────────────────────────────────────
+async function syncNow() {
+  const mappingEntries = Object.entries(state.mappings).filter(([fid]) =>
+    state.frames.some(f => f.id === fid)
+  );
+
+  if (mappingEntries.length === 0) {
+    showToast('No mapped frames in current selection', 'warn');
+    return;
+  }
+
+  showProgress('Syncing…', 'Exporting frames from Figma…', 0);
+
+  // Request frame exports
+  const frameIds = mappingEntries.map(([fid]) => fid);
+  parent.postMessage({ pluginMessage: { type: 'export-frames', frameIds } }, '*');
+}
+
+async function handleExportedFrames(results) {
+  const total = results.length;
+  let done = 0;
+
+  for (const { id: frameId, bytes, name } of results) {
+    const mapping = state.mappings[frameId];
+    if (!mapping) continue;
+
+    setProgress((done / total) * 0.5, `Uploading "${name}"…`);
+
+    try {
+      // 1. Upload to Cloudflare Worker
+      const blob = new Uint8Array(bytes);
+      const imageUrl = await uploadToWorker(blob, `${name}.png`);
+
+      setProgress((done / total) * 0.7 + 0.1, `Updating slide image…`);
+
+      // 2. Replace image in Slides with the public Worker URL
+      await replaceSlideImage(mapping.imageObjectId, imageUrl);
+
+      done++;
+      setProgress(done / total, `Updated ${done}/${total}`);
+    } catch (e) {
+      console.error('Sync error for', name, e);
+      if (isAuthError(e.message)) {
+        hideProgress();
+        handleAuthExpired();
+        return;
+      }
+      showErrorModal(name, e);
+    }
+  }
+
+  hideProgress();
+
+  if (done === total) {
+    showToast(`${done} image${done !== 1 ? 's' : ''} updated in Google Slides!`, 'success');
+    parent.postMessage({ pluginMessage: { type: 'notify', message: `✓ ${done} image${done !== 1 ? 's' : ''} synced to Google Slides` } }, '*');
+  } else {
+    showToast(`${done}/${total} images updated (${total - done} failed)`, 'warn');
+  }
+
+  // Refresh thumbnails
+  if (state.presentation) {
+    setTimeout(() => {
+      (state.presentation.slides || []).forEach((slide, i) => {
+        loadThumbnail(slide.objectId, i);
+      });
+    }, 1500);
+  }
+}
+
+async function uploadToWorker(bytes, filename) {
+  if (!state.workerUrl || !state.workerSecret) {
+    throw new Error('Cloudflare Worker URL or secret not configured. Please set them in the setup screen.');
+  }
+
+  const resp = await fetch(`${state.workerUrl}/upload`, {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${state.workerSecret}`,
+      'Content-Type': 'application/octet-stream'
+    },
+    body: bytes
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text();
+    let msg = `Worker upload failed: ${resp.status}`;
+    try {
+      const parsed = JSON.parse(errText);
+      msg = parsed.error || msg;
+    } catch(e) { msg += `\n\n${errText}`; }
+    throw new Error(msg);
+  }
+
+  const data = await resp.json();
+  return data.url;
+}
+
+async function replaceSlideImage(imageObjectId, url) {
+  const pId = state.presentation.presentationId;
+  const resp = await gapi(
+    `https://slides.googleapis.com/v1/presentations/${pId}:batchUpdate`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requests: [{
+          replaceImage: {
+            imageObjectId,
+            url,
+            imageReplaceMethod: 'CENTER_CROP'
+          }
+        }]
+      })
+    }
+  );
+  if (!resp.ok) {
+    const errText = await resp.text();
+    let msg = `Slides update failed: ${resp.status}`;
+    try {
+      const parsed = JSON.parse(errText);
+      msg = `${parsed.error?.message || msg}\n\nStatus: ${parsed.error?.status || resp.status}\nDetails: ${JSON.stringify(parsed.error?.details || {}, null, 2)}`;
+    } catch(e) { msg += `\n\n${errText}`; }
+    throw new Error(msg);
+  }
+}
+
+// ── Google API fetch ───────────────────────────────────────────
+async function gapi(url, options = {}) {
+  const headers = {
+    Authorization: `Bearer ${state.token}`,
+    ...options.headers,
+  };
+  return fetch(url, { ...options, headers });
+}
+
+function isAuthError(msg) {
+  if (!msg) return false;
+  const s = msg.toLowerCase();
+  return s.includes('401') || s.includes('unauthenticated') ||
+         s.includes('invalid authentication') || s.includes('invalid credentials') ||
+         s.includes('expired');
+}
+
+function handleAuthExpired() {
+  safeStorageRemove('ss_token');
+  state.token = null;
+  state.presentation = null;
+  document.getElementById('slides-grid').innerHTML = '';
+  document.getElementById('screen-main').classList.remove('active');
+  document.getElementById('screen-setup').classList.add('active');
+  document.getElementById('auth-label').textContent = 'Disconnected';
+  document.getElementById('auth-label').style.color = 'var(--text-muted)';
+  document.getElementById('auth-checkbox').checked = false;
+  document.getElementById('token-input').value = '';
+
+  // Auto-open Google auth to refresh (still one browser interaction, but no client-id retyping)
+  if (state.clientId && state.redirectUri) {
+    const authUrl = buildAuthUrl({ silent: false });
+    parent.postMessage({ pluginMessage: { type: 'open-url', url: authUrl } }, '*');
+    document.getElementById('connect-btn').style.display = 'none';
+    document.getElementById('paste-step').style.display = 'block';
+    setTimeout(() => document.getElementById('token-input').focus(), 100);
+    showToast('Session expired — approve in the browser, then paste the token here', 'warn');
+  } else {
+    document.getElementById('connect-btn').style.display = '';
+    document.getElementById('paste-step').style.display = 'none';
+    showToast('Session expired — please reconnect', 'warn');
+  }
+}
+
+async function pasteFromClipboard() {
+  try {
+    const text = await navigator.clipboard.readText();
+    if (text) {
+      document.getElementById('token-input').value = text.trim();
+      submitToken();
+    }
+  } catch (e) {
+    showToast('Could not read clipboard — please paste manually', 'error');
+  }
+}
+
+// ── Progress ───────────────────────────────────────────────────
+function showProgress(title, desc, pct) {
+  document.getElementById('progress-overlay').classList.add('active');
+  document.getElementById('progress-title').textContent = title;
+  document.getElementById('progress-desc').textContent = desc;
+  document.getElementById('progress-bar').style.width = `${(pct || 0) * 100}%`;
+}
+
+function setProgress(pct, step) {
+  if (pct !== null) document.getElementById('progress-bar').style.width = `${pct * 100}%`;
+  if (step) document.getElementById('progress-step').textContent = step;
+}
+
+function hideProgress() {
+  document.getElementById('progress-overlay').classList.remove('active');
+  document.getElementById('progress-bar').style.width = '0%';
+  document.getElementById('progress-step').textContent = '';
+}
+
+// ── Error modal ────────────────────────────────────────────────
+let _lastErrorText = '';
+function showErrorModal(name, err) {
+  const modal = document.getElementById('error-modal');
+  const body = document.getElementById('error-modal-body');
+  const nameEl = document.getElementById('error-modal-name');
+  const detail = (err && (err.message || err.toString())) || String(err);
+  const stack = err && err.stack ? '\n\n' + err.stack : '';
+  _lastErrorText = `Frame: ${name}\nError: ${detail}${stack}`;
+  nameEl.textContent = `While updating "${name}"`;
+  body.textContent = _lastErrorText;
+  modal.style.display = 'flex';
+}
+function copyErrorToClipboard() {
+  const ta = document.createElement('textarea');
+  ta.value = _lastErrorText;
+  document.body.appendChild(ta);
+  ta.select();
+  try { document.execCommand('copy'); showToast('Error copied', 'success'); } catch(e){}
+  document.body.removeChild(ta);
+}
+
+// ── Toast ──────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg, type = '') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `toast ${type} show`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.classList.remove('show'); }, 3500);
+}
+
+// ── Helpers ────────────────────────────────────────────────────
+// ── Resize handle ──────────────────────────────────────────────
+(function initResize() {
+  const handle = document.getElementById('resize-handle');
+  if (!handle) return;
+  let dragging = false, startX = 0, startY = 0, startW = 0, startH = 0;
+
+  handle.addEventListener('mousedown', (e) => {
+    dragging = true;
+    startX = e.clientX; startY = e.clientY;
+    startW = window.innerWidth; startH = window.innerHeight;
+    e.preventDefault();
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging) return;
+    const w = startW + (e.clientX - startX);
+    const h = startH + (e.clientY - startY);
+    parent.postMessage({ pluginMessage: { type: 'resize-ui', w, h } }, '*');
+  });
+
+  window.addEventListener('mouseup', () => { dragging = false; });
+})();
+
+function openConsole() {
+  window.open('https://console.cloud.google.com/apis/credentials', '_blank');
+}
+function openDocs() {
+  window.open('https://github.com/niceuys/figma-slides-sync#setup', '_blank');
+}
+function openRedirectHelp() {
+  window.open('https://github.com/niceuys/figma-slides-sync#redirect', '_blank');
+}
+</script>
+</body>
+</html>

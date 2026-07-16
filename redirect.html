@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Slides Sync – Copy your token</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; background: #1a1a1a; color: #e0e0e0; padding: 24px; }
+  .card { background: #2a2a2a; border: 1px solid #404040; border-radius: 12px; padding: 32px; max-width: 480px; width: 100%; text-align: center; }
+  .icon { font-size: 36px; margin-bottom: 16px; }
+  h2 { font-size: 18px; font-weight: 600; margin-bottom: 8px; }
+  p { color: #888; font-size: 13px; line-height: 1.6; margin-bottom: 20px; }
+  .token-box {
+    background: #111; border: 1px solid #555; border-radius: 8px;
+    padding: 12px 14px; font-family: monospace; font-size: 12px;
+    color: #b0ffa0; word-break: break-all; text-align: left;
+    margin-bottom: 14px; user-select: all;
+  }
+  .copy-btn {
+    background: #7c6af7; color: #fff; border: none; border-radius: 8px;
+    padding: 10px 24px; font-size: 14px; font-weight: 500; cursor: pointer;
+    width: 100%; transition: background .15s;
+  }
+  .copy-btn:hover { background: #6b5ce7; }
+  .copied { background: #4caf7d !important; }
+  .step { font-size: 12px; color: #666; margin-top: 16px; }
+  .error { color: #e05252; }
+</style>
+</head>
+<body>
+<div class="card" id="card">
+  <div class="icon">⏳</div>
+  <h2>Loading…</h2>
+</div>
+<script>
+  const hash = window.location.hash.substring(1);
+  const params = new URLSearchParams(hash);
+  const token = params.get('access_token');
+  const card = document.getElementById('card');
+
+  if (token) {
+    card.innerHTML = `
+      <div class="icon">✓</div>
+      <h2>Token copied!</h2>
+      <p>The token is now on your clipboard. Return to the <strong>Slides Sync</strong> plugin in Figma and click <strong>Paste from clipboard</strong> (or press Cmd+V in the token field).</p>
+      <div class="token-box" id="token">${token}</div>
+      <button class="copy-btn" onclick="copyToken()">Copy again</button>
+      <p class="step" id="autoclose">This tab will close in 5 seconds…</p>
+    `;
+
+    // Auto-copy to clipboard
+    setTimeout(() => {
+      navigator.clipboard.writeText(token).catch(() => {
+        document.getElementById('autoclose').textContent = 'Click "Copy again" — auto-copy was blocked';
+      });
+    }, 100);
+
+    // Auto-close tab
+    let sec = 5;
+    const iv = setInterval(() => {
+      sec--;
+      const el = document.getElementById('autoclose');
+      if (el) el.textContent = `This tab will close in ${sec} second${sec !== 1 ? 's' : ''}…`;
+      if (sec <= 0) { clearInterval(iv); window.close(); }
+    }, 1000);
+  } else {
+    const error = params.get('error') || 'No token received';
+    card.innerHTML = `
+      <div class="icon">✗</div>
+      <h2>Authorisation failed</h2>
+      <p class="error">${error}</p>
+      <p>Please close this tab and try again from the plugin.</p>
+    `;
+  }
+
+  function copyToken() {
+    navigator.clipboard.writeText(token).then(() => {
+      const btn = document.querySelector('.copy-btn');
+      btn.textContent = 'Copied!';
+      btn.classList.add('copied');
+      setTimeout(() => { btn.textContent = 'Copy Token'; btn.classList.remove('copied'); }, 2000);
+    });
+  }
+</script>
+</body>
+</html>

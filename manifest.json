@@ -1,0 +1,24 @@
+{
+  "name": "Slides Sync",
+  "id": "slides-sync-figma-plugin",
+  "api": "1.0.0",
+  "editorType": ["figma"],
+  "main": "code.js",
+  "ui": "ui.html",
+  "networkAccess": {
+    "allowedDomains": [
+      "https://www.googleapis.com",
+      "https://oauth2.googleapis.com",
+      "https://slides.googleapis.com",
+      "https://accounts.google.com",
+      "https://drive.googleapis.com",
+      "https://drive.google.com",
+      "https://docs.google.com",
+      "https://*.googleusercontent.com",
+      "https://*.google.com",
+      "https://api.imgbb.com",
+      "https://i.ibb.co",
+      "https://slides-sync.niceuysal.workers.dev"
+    ]
+  }
+}
