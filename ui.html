@@ -1367,30 +1367,17 @@ async function uploadToWorker(bytes, filename) {
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-// Poll the uploaded image URL until it serves a 200 (or we give up).
-// This lets Cloudflare KV propagate before we ask Google to fetch it.
-async function waitForImageAvailable(url, { attempts = 6, delay = 1500 } = {}) {
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
-      if (resp.ok) return true;
-    } catch (e) { /* network hiccup — keep trying */ }
-    await sleep(delay);
-  }
-  return false; // fall through — replaceImage retry will cover the rest
-}
-
-// Upload the image and replace it in Slides. On a propagation failure
-// ("image not found"), re-upload to get a FRESH url on the next attempt —
-// Cloudflare caches a 404 miss against a URL for up to ~60s, so retrying the
-// same URL keeps failing, but a new URL has no cached miss.
-async function syncFrameWithRetry(imageObjectId, blob, name, onProgress, { attempts = 4, delay = 2500 } = {}) {
+// Upload the image and replace it in Slides. Image storage is R2 now
+// (strongly consistent), so the uploaded URL is fetchable by Google
+// immediately — no need to poll for propagation. We keep one quick retry
+// (re-uploading for a fresh URL) purely as a safety net against a transient
+// network/Google hiccup.
+async function syncFrameWithRetry(imageObjectId, blob, name, onProgress, { attempts = 2, delay = 800 } = {}) {
   let lastErr;
   for (let i = 0; i < attempts; i++) {
     try {
-      if (onProgress) onProgress(i === 0 ? 'Updating slide image…' : `Retrying "${name}" (${i + 1})…`);
+      if (onProgress) onProgress(i === 0 ? 'Updating slide image…' : `Retrying "${name}"…`);
       const url = await uploadToWorker(blob, `${name}.png`);
-      await waitForImageAvailable(url);
       await replaceSlideImage(imageObjectId, url);
       return;
     } catch (e) {
