@@ -25,8 +25,7 @@ export default {
     try {
       // ─── Upload image ───
       if (path === '/upload' && request.method === 'POST') {
-        const auth = request.headers.get('Authorization');
-        if (!env.UPLOAD_SECRET || auth !== `Bearer ${env.UPLOAD_SECRET}`) {
+        if (!authorized(request, env)) {
           return jsonResponse({ error: 'Unauthorized' }, 401);
         }
 
@@ -40,6 +39,27 @@ export default {
 
         const publicUrl = `${url.origin}/img/${id}.png`;
         return jsonResponse({ url: publicUrl });
+      }
+
+      // ─── OAuth: exchange authorization code for tokens ───
+      if (path === '/auth/exchange' && request.method === 'POST') {
+        if (!authorized(request, env)) return jsonResponse({ error: 'Unauthorized' }, 401);
+        const { code, redirect_uri } = await request.json();
+        return googleToken(env, {
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri,
+        });
+      }
+
+      // ─── OAuth: refresh an access token silently ───
+      if (path === '/auth/refresh' && request.method === 'POST') {
+        if (!authorized(request, env)) return jsonResponse({ error: 'Unauthorized' }, 401);
+        const { refresh_token } = await request.json();
+        return googleToken(env, {
+          grant_type: 'refresh_token',
+          refresh_token,
+        });
       }
 
       // ─── Serve image ───
@@ -68,6 +88,32 @@ export default {
     }
   },
 };
+
+// Shared Bearer-secret check for all privileged endpoints.
+function authorized(request, env) {
+  const auth = request.headers.get('Authorization');
+  return !!env.UPLOAD_SECRET && auth === `Bearer ${env.UPLOAD_SECRET}`;
+}
+
+// Call Google's token endpoint with the app's client credentials and return
+// its JSON response (access_token, refresh_token, expires_in, …) to the plugin.
+async function googleToken(env, params) {
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    return jsonResponse({ error: 'Worker missing GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET' }, 500);
+  }
+  const body = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID,
+    client_secret: env.GOOGLE_CLIENT_SECRET,
+    ...params,
+  });
+  const r = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body,
+  });
+  const data = await r.json();
+  return jsonResponse(data, r.ok ? 200 : 400);
+}
 
 function corsHeaders() {
   return {

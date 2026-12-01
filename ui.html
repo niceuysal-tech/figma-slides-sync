@@ -401,11 +401,11 @@
       <div id="paste-step" style="display:none; margin-top:16px;">
         <div style="background:rgba(124,106,247,.08); border:1px solid rgba(124,106,247,.25); border-radius:8px; padding:12px; margin-bottom:12px; font-size:12px; color:var(--text-muted); line-height:1.6;">
           <strong style="color:var(--text)">1.</strong> If a browser tab didn't open automatically, <a href="#" id="manual-auth-link" style="color:var(--accent)">click here</a> to copy the sign-in URL and open it manually.<br><br>
-          <strong style="color:var(--text)">2.</strong> After approving access, copy the token from the browser page and paste it below.
+          <strong style="color:var(--text)">2.</strong> After approving access, copy the code from the browser page and paste it below. You only need to do this once.
         </div>
         <div class="field" style="margin-bottom:10px;">
-          <label>Paste token here</label>
-          <input type="text" id="token-input" placeholder="ya29.a0…" onkeydown="if(event.key==='Enter') submitToken();" />
+          <label>Paste code here</label>
+          <input type="text" id="token-input" placeholder="4/0A…" onkeydown="if(event.key==='Enter') submitToken();" />
         </div>
         <button class="btn btn-primary btn-full" onclick="submitToken()">Connect</button>
       </div>
@@ -552,6 +552,8 @@ function safeStorageRemove(key) {
 // ── State ──────────────────────────────────────────────────────
 const state = {
   token: null,
+  refreshToken: null,
+  tokenExpiry: 0,
   clientId: '',
   redirectUri: '',
   presentation: null,
@@ -592,16 +594,20 @@ window.onmessage = (event) => {
       _memStore.ss_token = msg.token || '';
       _memStore.ss_worker_url = msg.workerUrl || '';
       _memStore.ss_worker_secret = msg.workerSecret || '';
+      _memStore.ss_refresh_token = msg.refreshToken || '';
+      _memStore.ss_token_expiry = msg.tokenExpiry || '';
       state.clientId = msg.clientId || CONFIG.clientId;
       state.redirectUri = msg.redirectUri || CONFIG.redirectUri;
       state.token = msg.token || null;
+      state.refreshToken = msg.refreshToken || null;
+      state.tokenExpiry = msg.tokenExpiry ? parseInt(msg.tokenExpiry, 10) : 0;
       state.workerUrl = msg.workerUrl || CONFIG.workerUrl;
       state.workerSecret = msg.workerSecret || CONFIG.workerSecret;
       if (state.clientId) document.getElementById('client-id-input').value = state.clientId;
       if (state.redirectUri) document.getElementById('redirect-uri-input').value = state.redirectUri;
       if (state.workerUrl) document.getElementById('worker-url-input').value = state.workerUrl;
       if (state.workerSecret) document.getElementById('worker-secret-input').value = state.workerSecret;
-      if (state.token) showMainScreen();
+      if (state.token || state.refreshToken) showMainScreen();
       break;
 
     case 'selection':
@@ -625,7 +631,7 @@ window.onmessage = (event) => {
 };
 
 // ── Auth ───────────────────────────────────────────────────────
-function buildAuthUrl({ silent = false } = {}) {
+function buildAuthUrl() {
   const scope = [
     'https://www.googleapis.com/auth/presentations',
     'https://www.googleapis.com/auth/drive.readonly'
@@ -633,9 +639,11 @@ function buildAuthUrl({ silent = false } = {}) {
   const params = new URLSearchParams({
     client_id: state.clientId,
     redirect_uri: state.redirectUri,
-    response_type: 'token',
+    response_type: 'code',          // authorization-code flow → refresh token
     scope,
-    prompt: silent ? 'none' : 'consent',
+    access_type: 'offline',         // ask Google for a refresh token
+    prompt: 'consent',              // force refresh-token issue on each sign-in
+    include_granted_scopes: 'true',
   });
   return `https://accounts.google.com/o/oauth2/v2/auth?${params}`;
 }
@@ -666,7 +674,7 @@ function startOAuth() {
   safeStorageSet('ss_worker_url', workerUrl);
   safeStorageSet('ss_worker_secret', workerSecret);
 
-  const authUrl = buildAuthUrl({ silent: false });
+  const authUrl = buildAuthUrl();
   state.authUrl = authUrl;
 
   // Try to open in real browser via Figma
@@ -687,12 +695,64 @@ function startOAuth() {
   };
 }
 
-function submitToken() {
-  const token = document.getElementById('token-input').value.trim();
-  if (!token) { showSetupError('Please paste the token from the browser.'); return; }
-  state.token = token;
-  safeStorageSet('ss_token', token);
-  showMainScreen();
+async function submitToken() {
+  const code = document.getElementById('token-input').value.trim();
+  if (!code) { showSetupError('Please paste the code from the browser.'); return; }
+
+  showSetupError('');
+  try {
+    const resp = await fetch(`${state.workerUrl}/auth/exchange`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${state.workerSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ code, redirect_uri: state.redirectUri }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.access_token) {
+      throw new Error(data.error_description || data.error || 'Could not exchange sign-in code.');
+    }
+    applyTokens(data);
+    showMainScreen();
+  } catch (e) {
+    showSetupError(`Sign-in failed: ${e.message}`);
+  }
+}
+
+// Store access token (+ refresh token if present) and its expiry.
+function applyTokens(data) {
+  state.token = data.access_token;
+  state.tokenExpiry = Date.now() + ((data.expires_in || 3600) - 60) * 1000; // refresh 60s early
+  safeStorageSet('ss_token', state.token);
+  safeStorageSet('ss_token_expiry', String(state.tokenExpiry));
+  if (data.refresh_token) {
+    state.refreshToken = data.refresh_token;
+    safeStorageSet('ss_refresh_token', data.refresh_token);
+  }
+}
+
+// Silently swap an expired access token for a fresh one via the Worker.
+// Returns true if we now hold a usable token.
+async function ensureFreshToken() {
+  if (state.token && state.tokenExpiry && Date.now() < state.tokenExpiry) return true;
+  if (!state.refreshToken) return !!state.token; // no refresh token — use what we have
+  try {
+    const resp = await fetch(`${state.workerUrl}/auth/refresh`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${state.workerSecret}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ refresh_token: state.refreshToken }),
+    });
+    const data = await resp.json();
+    if (!resp.ok || !data.access_token) return false;
+    applyTokens(data); // refresh responses don't include a new refresh_token — kept as-is
+    return true;
+  } catch (e) {
+    return false;
+  }
 }
 
 function showMainScreen() {
@@ -797,7 +857,11 @@ async function fetchDeckCover(presentationId) {
 
 function logout() {
   state.token = null;
+  state.refreshToken = null;
+  state.tokenExpiry = 0;
   safeStorageRemove('ss_token');
+  safeStorageRemove('ss_refresh_token');
+  safeStorageRemove('ss_token_expiry');
   document.getElementById('screen-main').classList.remove('active');
   document.getElementById('screen-setup').classList.add('active');
   document.getElementById('auth-label').textContent = 'Disconnected';
@@ -887,6 +951,7 @@ async function loadPresentation() {
     state.presentation = await resp.json();
     await renderSlides();
     updateSyncButton();
+    startPresentationWatch();
   } catch (e) {
     if (isAuthError(e.message)) {
       handleAuthExpired();
@@ -897,6 +962,43 @@ async function loadPresentation() {
     btn.disabled = false;
     btn.textContent = 'Load';
   }
+}
+
+// A fingerprint of the deck's structure — changes when slides are added,
+// removed, or reordered, so we can redraw only when something actually changed.
+function slidesFingerprint(pres) {
+  return (pres?.slides || []).map(s => s.objectId).join('|');
+}
+
+// Silently re-fetch the current deck; re-render only if the slides changed.
+async function refreshPresentation() {
+  if (!state.presentation) return;
+  const pId = state.presentation.presentationId;
+  try {
+    const resp = await gapi(`https://slides.googleapis.com/v1/presentations/${pId}`);
+    if (!resp.ok) return;
+    const fresh = await resp.json();
+    const changed = slidesFingerprint(fresh) !== slidesFingerprint(state.presentation);
+    if (!changed) return;
+    state.presentation = fresh;
+    await renderSlides();
+    updateSyncButton();
+    showToast('Slides updated', 'success');
+  } catch (e) { /* silent — next check will retry */ }
+}
+
+// Check on a light background poll and whenever the plugin regains focus
+// (e.g. after you add a slide in the Google Slides tab and come back).
+let _watchTimer = null;
+function startPresentationWatch() {
+  if (_watchTimer) return; // already watching
+  _watchTimer = setInterval(() => {
+    if (document.visibilityState === 'visible') refreshPresentation();
+  }, 8000);
+  window.addEventListener('focus', refreshPresentation);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') refreshPresentation();
+  });
 }
 
 async function renderSlides() {
@@ -938,6 +1040,8 @@ function renderOverlays() {
   const pageW = pageSize.width.magnitude;
   const pageH = pageSize.height.magnitude;
 
+  const slideAR = pageW / pageH;
+
   const slides = state.presentation.slides || [];
   slides.forEach((slide, i) => {
     const wrap = document.getElementById(`thumb-${i}`);
@@ -945,6 +1049,22 @@ function renderOverlays() {
 
     // Remove old overlays
     wrap.querySelectorAll('.img-overlay').forEach(el => el.remove());
+
+    // The slide image is letterboxed inside the wrap (object-fit: contain),
+    // so work out the actual rendered image rectangle and position overlays
+    // against THAT, not the full wrap — otherwise boxes land on the gray bars.
+    const wrapW = wrap.clientWidth || wrap.offsetWidth || 0;
+    const wrapH = wrap.clientHeight || wrap.offsetHeight || 0;
+    if (!wrapW || !wrapH) return;
+    const wrapAR = wrapW / wrapH;
+    let imgW, imgH, offsetX, offsetY;
+    if (slideAR > wrapAR) {
+      imgW = wrapW; imgH = wrapW / slideAR;
+      offsetX = 0; offsetY = (wrapH - imgH) / 2;
+    } else {
+      imgH = wrapH; imgW = wrapH * slideAR;
+      offsetY = 0; offsetX = (wrapW - imgW) / 2;
+    }
 
     const images = (slide.pageElements || []).filter(el => el.image);
     images.forEach((img, idx) => {
@@ -956,11 +1076,11 @@ function renderOverlays() {
       const w = (img.size?.width?.magnitude || 0) * scaleX;
       const h = (img.size?.height?.magnitude || 0) * scaleY;
 
-      // Percentage relative to slide dimensions
-      const left = (tx / pageW) * 100;
-      const top = (ty / pageH) * 100;
-      const width = (w / pageW) * 100;
-      const height = (h / pageH) * 100;
+      // Pixel coords within the rendered image rectangle
+      const left = offsetX + (tx / pageW) * imgW;
+      const top = offsetY + (ty / pageH) * imgH;
+      const width = (w / pageW) * imgW;
+      const height = (h / pageH) * imgH;
 
       const linkedFrameId = Object.keys(state.mappings).find(
         fid => state.mappings[fid].imageObjectId === img.objectId
@@ -971,10 +1091,10 @@ function renderOverlays() {
 
       const overlay = document.createElement('div');
       overlay.className = `img-overlay ${isLinked ? 'linked' : ''} ${isLinking ? 'linking' : ''}`;
-      overlay.style.left = `${left}%`;
-      overlay.style.top = `${top}%`;
-      overlay.style.width = `${width}%`;
-      overlay.style.height = `${height}%`;
+      overlay.style.left = `${left}px`;
+      overlay.style.top = `${top}px`;
+      overlay.style.width = `${width}px`;
+      overlay.style.height = `${height}px`;
       overlay.dataset.imageId = img.objectId;
       overlay.dataset.slideIndex = i;
       overlay.title = isLinked
@@ -1176,14 +1296,14 @@ async function handleExportedFrames(results) {
     setProgress((done / total) * 0.5, `Uploading "${name}"…`);
 
     try {
-      // 1. Upload to Cloudflare Worker
       const blob = new Uint8Array(bytes);
-      const imageUrl = await uploadToWorker(blob, `${name}.png`);
+      setProgress((done / total) * 0.6 + 0.1, `Uploading "${name}"…`);
 
-      setProgress((done / total) * 0.7 + 0.1, `Updating slide image…`);
-
-      // 2. Replace image in Slides with the public Worker URL
-      await replaceSlideImage(mapping.imageObjectId, imageUrl);
+      // Upload + replace, re-uploading (fresh URL) on each retry so a cached
+      // 404 from a not-yet-propagated URL can't keep failing the same image.
+      await syncFrameWithRetry(mapping.imageObjectId, blob, name, (label) =>
+        setProgress((done / total) * 0.7 + 0.1, label)
+      );
 
       done++;
       setProgress(done / total, `Updated ${done}/${total}`);
@@ -1245,6 +1365,46 @@ async function uploadToWorker(bytes, filename) {
   return data.url;
 }
 
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// Poll the uploaded image URL until it serves a 200 (or we give up).
+// This lets Cloudflare KV propagate before we ask Google to fetch it.
+async function waitForImageAvailable(url, { attempts = 6, delay = 1500 } = {}) {
+  for (let i = 0; i < attempts; i++) {
+    try {
+      const resp = await fetch(url, { method: 'GET', cache: 'no-store' });
+      if (resp.ok) return true;
+    } catch (e) { /* network hiccup — keep trying */ }
+    await sleep(delay);
+  }
+  return false; // fall through — replaceImage retry will cover the rest
+}
+
+// Upload the image and replace it in Slides. On a propagation failure
+// ("image not found"), re-upload to get a FRESH url on the next attempt —
+// Cloudflare caches a 404 miss against a URL for up to ~60s, so retrying the
+// same URL keeps failing, but a new URL has no cached miss.
+async function syncFrameWithRetry(imageObjectId, blob, name, onProgress, { attempts = 4, delay = 2500 } = {}) {
+  let lastErr;
+  for (let i = 0; i < attempts; i++) {
+    try {
+      if (onProgress) onProgress(i === 0 ? 'Updating slide image…' : `Retrying "${name}" (${i + 1})…`);
+      const url = await uploadToWorker(blob, `${name}.png`);
+      await waitForImageAvailable(url);
+      await replaceSlideImage(imageObjectId, url);
+      return;
+    } catch (e) {
+      lastErr = e;
+      if (isAuthError(e.message)) throw e; // let caller trigger reconnect
+      const m = (e.message || '').toLowerCase();
+      const isNotFound = m.includes('not found') || m.includes('invalid_argument');
+      if (!isNotFound || i === attempts - 1) throw e;
+      await sleep(delay);
+    }
+  }
+  throw lastErr;
+}
+
 async function replaceSlideImage(imageObjectId, url) {
   const pId = state.presentation.presentationId;
   const resp = await gapi(
@@ -1276,6 +1436,7 @@ async function replaceSlideImage(imageObjectId, url) {
 
 // ── Google API fetch ───────────────────────────────────────────
 async function gapi(url, options = {}) {
+  await ensureFreshToken(); // silently refresh the access token if it's expired
   const headers = {
     Authorization: `Bearer ${state.token}`,
     ...options.headers,
@@ -1291,9 +1452,20 @@ function isAuthError(msg) {
          s.includes('expired');
 }
 
-function handleAuthExpired() {
+async function handleAuthExpired() {
+  // First try a silent refresh — the usual case now, no interruption at all.
+  if (state.refreshToken && await ensureFreshToken()) {
+    showToast('Session refreshed', 'success');
+    return;
+  }
+
+  // Refresh token is gone or rejected (revoked / long inactivity) — full re-sign-in.
   safeStorageRemove('ss_token');
+  safeStorageRemove('ss_refresh_token');
+  safeStorageRemove('ss_token_expiry');
   state.token = null;
+  state.refreshToken = null;
+  state.tokenExpiry = 0;
   state.presentation = null;
   document.getElementById('slides-grid').innerHTML = '';
   document.getElementById('screen-main').classList.remove('active');
@@ -1303,14 +1475,13 @@ function handleAuthExpired() {
   document.getElementById('auth-checkbox').checked = false;
   document.getElementById('token-input').value = '';
 
-  // Auto-open Google auth to refresh (still one browser interaction, but no client-id retyping)
   if (state.clientId && state.redirectUri) {
-    const authUrl = buildAuthUrl({ silent: false });
+    const authUrl = buildAuthUrl();
     parent.postMessage({ pluginMessage: { type: 'open-url', url: authUrl } }, '*');
     document.getElementById('connect-btn').style.display = 'none';
     document.getElementById('paste-step').style.display = 'block';
     setTimeout(() => document.getElementById('token-input').focus(), 100);
-    showToast('Session expired — approve in the browser, then paste the token here', 'warn');
+    showToast('Please sign in again — approve in the browser, then paste the code', 'warn');
   } else {
     document.getElementById('connect-btn').style.display = '';
     document.getElementById('paste-step').style.display = 'none';
@@ -1404,6 +1575,15 @@ function showToast(msg, type = '') {
 
   window.addEventListener('mouseup', () => { dragging = false; });
 })();
+
+// Overlays are positioned in pixels, so re-align them when the window resizes.
+let _overlayResizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(_overlayResizeTimer);
+  _overlayResizeTimer = setTimeout(() => {
+    if (state.presentation) renderOverlays();
+  }, 120);
+});
 
 function openConsole() {
   window.open('https://console.cloud.google.com/apis/credentials', '_blank');

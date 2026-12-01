@@ -33,16 +33,15 @@
   <h2>Loading…</h2>
 </div>
 <script>
-  const hash = window.location.hash.substring(1);
-  const params = new URLSearchParams(hash);
-  const token = params.get('access_token');
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('code');
   const card = document.getElementById('card');
 
   if (token) {
     card.innerHTML = `
       <div class="icon">✓</div>
-      <h2>Token copied!</h2>
-      <p>The token is now on your clipboard. Return to the <strong>Slides Sync</strong> plugin in Figma and click <strong>Paste from clipboard</strong> (or press Cmd+V in the token field).</p>
+      <h2>Code copied!</h2>
+      <p>The sign-in code is now on your clipboard. Return to the <strong>Slides Sync</strong> plugin in Figma and paste it into the code field, then click <strong>Connect</strong>.</p>
       <div class="token-box" id="token">${token}</div>
       <button class="copy-btn" onclick="copyToken()">Copy again</button>
       <p class="step" id="autoclose">This tab will close in 5 seconds…</p>
